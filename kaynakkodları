@@ -1,0 +1,212 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <limits.h>
+
+// Grafimizda toplam 7 dugum var (A, B, C, D, E, F, G).
+// Bu yuzden maksimum dugum sayisini 7 olarak sabitliyoruz.
+#define MAX_NODES 7 
+
+/* ================= 1. STACK (YIGIT) YAPISI VE FONKSIYONLARI ================= */
+// LIFO (Son Giren Ilk Cikar) mantigiyla calisan kendi Stack yapimiz.
+// Yolu sondan basa dogru buldugumuz icin, dogru siraya cevirmek amaciyla kullaniyoruz.
+struct Stack {
+    int items[MAX_NODES]; // Stack icindeki elemanlari tutan dizi
+    int top;              // Stack'in en ustundeki elemanin indeksini tutar
+};
+
+// Stack'i baslangic durumuna getirir (ici bos kabul edilir).
+void initStack(struct Stack* s) {
+    s->top = -1; // -1, stack'in bos oldugunu ifade eder.
+}
+
+// Stack'in bos olup olmadigini kontrol eden yardimci fonksiyon.
+int isEmpty(struct Stack* s) {
+    return s->top == -1;
+}
+
+// Stack'e eleman ekleme (Push) fonksiyonu.
+void push(struct Stack* s, int value) {
+    if (s->top < MAX_NODES - 1) { // Stack dolu degilse
+        s->top++; // Tepe noktasini bir yukari kaydir
+        s->items[s->top] = value; // Degeri tepeye yerlestir
+        // Harf karsiligini gormek icin 'A' (65) ekleyerek ekrana yazdiriyoruz
+        printf(" -> Stack'e Eklendi (PUSH): %c\n", value + 'A'); 
+    }
+}
+
+// Stack'ten eleman cikarma (Pop) fonksiyonu.
+int pop(struct Stack* s) {
+    if (!isEmpty(s)) { // Stack bos degilse
+        int poppedValue = s->items[s->top]; // En ustteki degeri al
+        s->top--; // Tepe noktasini bir asagi indir
+        printf(" <- Stack'ten Cikarildi (POP): %c\n", poppedValue + 'A');
+        return poppedValue; // Cikarilan degeri geri dondur
+    }
+    return -1; // Hata durumu
+}
+
+/* ================= 2. GRAF (ADJACENCY LIST) YAPISI ================= */
+// Her bir yol (kenar) baglantisini temsil eden yapi.
+struct Edge {
+    int destination;   // Gidilecek dugum (hedef)
+    int weight;        // Yolun maliyeti (uzaklik/agirlik)
+    struct Edge* next; // Bagli liste mantigi ile bir sonraki komsuyu gosteren isaretci
+};
+
+// Tum grafi temsil eden yapi. Her dugumun kendi komsularini tutan bir liste basi vardir.
+struct Graph {
+    struct Edge* head[MAX_NODES]; 
+};
+
+// Yeni bir yol (kenar) olusturup bellekten yer ayiran fonksiyon.
+struct Edge* createEdge(int dest, int weight) {
+    struct Edge* newEdge = (struct Edge*)malloc(sizeof(struct Edge));
+    newEdge->destination = dest;
+    newEdge->weight = weight;
+    newEdge->next = NULL;
+    return newEdge;
+}
+
+// Grafa tek yonlu baglanti ekleyen fonksiyon.
+void addEdge(struct Graph* graph, int src, int dest, int weight) {
+    struct Edge* newEdge = createEdge(dest, weight);
+    newEdge->next = graph->head[src]; // Yeni kenari mevcut listenin basina ekle
+    graph->head[src] = newEdge;       // Listenin basini yeni kenar olarak guncelle
+}
+
+// Grafin icini baslangicta bosaltan fonksiyon (cop veri kalmamasi icin).
+void initGraph(struct Graph* graph) {
+    int i; 
+    for (i = 0; i < MAX_NODES; i++) {
+        graph->head[i] = NULL;
+    }
+}
+
+/* ================= 3. DIJKSTRA VE YARDIMCI FONKSIYONLAR ================= */
+// Henuz ziyaret edilmemis dugumler arasinda baslangica EN YAKIN olanini bulur.
+int minDistance(int dist[], int visited[]) {
+    int min = INT_MAX; // Gecici olarak sonsuz kabul ediyoruz
+    int min_index = -1;
+    int v; 
+    
+    // Tum dugumleri kontrol et
+    for (v = 0; v < MAX_NODES; v++) {
+        if (visited[v] == 0 && dist[v] <= min) {
+            min = dist[v];
+            min_index = v;
+        }
+    }
+    return min_index; // En kisa mesafeli dugumun numarasini dondur
+}
+
+// Dijkstra Algoritmasinin ana fonksiyonu.
+void dijkstra(struct Graph* graph, int startNode, int targetNode) {
+    int dist[MAX_NODES];     // Dugumlerin baslangica olan en kisa mesafeleri
+    int visited[MAX_NODES];  // Dugumlerin ziyaret edilme durumlari (0/1)
+    int parent[MAX_NODES];   // Geri sarim(backtracking) icin her dugumun bir onceki adimi
+    int iterasyonSayisi = 0; // Algoritmanin kac kez islem yaptigini sayar
+    
+    int i, count, current, dugum; 
+    struct Stack yolStack; // Yolu tersine cevirmek icin kullanacagimiz Stack
+
+    // Baslangic degerlerini atama (Her sey sonsuz ve ziyaret edilmemis)
+    for (i = 0; i < MAX_NODES; i++) {
+        dist[i] = INT_MAX;
+        visited[i] = 0;
+        parent[i] = -1;
+    }
+
+    // Baslangic noktasinin kendisine olan uzakligi 0'dir.
+    dist[startNode] = 0;
+
+    // Tum grafi gezmek icin ana dongu
+    for (count = 0; count < MAX_NODES - 1; count++) {
+        int u = minDistance(dist, visited); // En kisa mesafeli dugumu sec
+        
+        if(u == -1 || dist[u] == INT_MAX) break; // Ulasilabilir baska yer kalmadiysa bitir
+        
+        visited[u] = 1; // Dugumu ziyaret edildi olarak isaretle
+        iterasyonSayisi++;
+
+        // Secilen dugumun komsularini gez
+        struct Edge* temp = graph->head[u];
+        while (temp != NULL) {
+            int v = temp->destination;
+            int weight = temp->weight;
+
+            // Eger komsuya gidilen yeni yol, eskisinden daha kisaysa guncelle
+            if (!visited[v] && dist[u] != INT_MAX && dist[u] + weight < dist[v]) {
+                dist[v] = dist[u] + weight;
+                parent[v] = u; // Yolu bulmak icin nereden geldigimizi kaydediyoruz
+            }
+            temp = temp->next;
+        }
+    }
+
+    // Konsola analiz sonuclarini yazdirma
+    printf("\n--- DIJKSTRA ANALIZ SONUCLARI ---\n");
+    printf("Hedefe (G Dugumu) Ulasmanin Toplam Maliyeti: %d\n", dist[targetNode]);
+    printf("Algoritma Iterasyon Sayisi: %d\n\n", iterasyonSayisi);
+
+    initStack(&yolStack);
+    current = targetNode; // Geri sarima hedef dugumden (G) basliyoruz
+    
+    printf("Adim 1: Geri Sarim (Backtracking) Ile Yolu Stack'e Atma\n");
+    // Hedef dugumden baslayip parent dizisi ile baslangica kadar gidiyoruz
+    while (current != -1) {
+        push(&yolStack, current); // Her dugumu stack'e at
+        current = parent[current]; // Bir onceki dugume gec
+    }
+
+    printf("\nAdim 2: Stack'ten Cikararak En Kisa Yolu Yazdirma\n");
+    // Stack bosalana kadar elemanlari cikarip yazdir (Boylece A'dan G'ye siralanir)
+    while (!isEmpty(&yolStack)) {
+        dugum = pop(&yolStack);
+    }
+    printf("\n-------------------------------------------------\n");
+}
+
+/* ================= 4. MALIYET GUNCELLEME ================= */
+// Dinamik olarak bir yolun maliyetini degistiren fonksiyon (Senaryo 2 icin)
+void updateEdge(struct Graph* graph, int src, int dest, int newWeight) {
+    struct Edge* temp = graph->head[src];
+    // Listede ilgili kenari bulana kadar ilerle
+    while (temp != NULL) {
+        if (temp->destination == dest) {
+            temp->weight = newWeight; // Guncelleme islemi
+            printf("\nDIKKAT SISTEM DEGISIKLIGI: %c -> %c yolunun maliyeti %d olarak guncellendi!\n", src + 'A', dest + 'A', newWeight);
+            return;
+        }
+        temp = temp->next;
+    }
+}
+
+/* ================= 5. ANA FONKSIYON (MAIN) ================= */
+// Programin basladigi ve kurgunun calistirildigi ana blok.
+int main() {
+    struct Graph graf;
+    initGraph(&graf); // Grafi bellege hazirla
+
+    // Arkadasinin manuel olarak hesapladigi kenar agirliklarini sisteme giriyoruz:
+    // Rakamlarin harf karsiliklari: A=0, B=1, C=2, D=3, E=4, F=5, G=6
+    addEdge(&graf, 0, 1, 4); // A -> B: 4
+    addEdge(&graf, 0, 2, 2); // A -> C: 2
+    addEdge(&graf, 1, 2, 1); // B -> C: 1
+    addEdge(&graf, 1, 3, 2); // B -> D: 2
+    addEdge(&graf, 1, 6, 5); // B -> G: 5
+    addEdge(&graf, 2, 3, 5); // C -> D: 5
+    addEdge(&graf, 2, 4, 10);// C -> E: 10
+    addEdge(&graf, 3, 4, 3); // D -> E: 3
+    addEdge(&graf, 3, 5, 6); // D -> F: 6
+    addEdge(&graf, 3, 6, 1); // D -> G: 1
+    addEdge(&graf, 4, 5, 1); // E -> F: 1
+
+    printf("================ SENARYO 1 (VARSAYILAN GRAF) ================\n");
+    dijkstra(&graf, 0, 6); // A(0) dugumunden G(6) dugumune en kisa yolu bul
+
+    printf("\n================ SENARYO 2 (MALIYET DEGISIMI) ================\n");
+    updateEdge(&graf, 1, 3, 4); // Odev kurali: B -> D maliyetini 4 yap
+    dijkstra(&graf, 0, 6); // Algoritmayi yeni graf uzerinde tekrar calistir
+
+    return 0; // Programi basariyla sonlandir
+}
